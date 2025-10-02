@@ -212,3 +212,29 @@ export async function getGameLog(roomId: string) {
   if (error) throw error
   return data as GameLog[]
 }
+
+// Cleanup functions
+export async function deletePlayer(playerId: string) {
+  const { error } = await supabase
+    .from('players')
+    .delete()
+    .eq('id', playerId)
+
+  if (error) throw error
+}
+
+export async function cleanupEmptyRooms() {
+  // Call the database function
+  const { error } = await supabase.rpc('cleanup_empty_rooms')
+
+  if (error) throw error
+}
+
+export async function updateRoomActivity(roomId: string) {
+  const { error } = await supabase
+    .from('rooms')
+    .update({ last_activity_at: new Date().toISOString() })
+    .eq('id', roomId)
+
+  if (error) throw error
+}

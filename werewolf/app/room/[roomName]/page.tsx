@@ -10,7 +10,7 @@ import { NightPhase } from '@/components/game/NightPhase'
 import { DayPhase } from '@/components/game/DayPhase'
 import { GameEnd } from '@/components/game/GameEnd'
 import { Timer } from '@/components/game/Timer'
-import { getRoomByName, getPlayerBySession, createPlayer, updatePlayer, getPlayersByRoom, getNightAction, createOrUpdateNightAction, createOrUpdateVote } from '@/lib/database'
+import { getRoomByName, getPlayerBySession, createPlayer, updatePlayer, getPlayersByRoom, getNightAction, createOrUpdateNightAction, createOrUpdateVote, updateRoomActivity } from '@/lib/database'
 import { supabase } from '@/lib/supabase'
 import { checkTownsmenWin, checkWerewolvesWin } from '@/lib/gameLogic'
 import type { Room, Player } from '@/lib/types'
@@ -163,6 +163,11 @@ export default function RoomPage() {
     try {
       const updated = await updatePlayer(player.id, { is_ready: !player.is_ready })
       setPlayer(updated)
+
+      // Update room activity
+      if (room) {
+        await updateRoomActivity(room.id)
+      }
     } catch (err) {
       console.error('Error toggling ready:', err)
       setError('Failed to update ready status')

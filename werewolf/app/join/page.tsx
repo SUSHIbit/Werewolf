@@ -6,7 +6,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/com
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { supabase } from '@/lib/supabase'
-import { createPlayer } from '@/lib/database'
+import { createPlayer, updateRoomActivity } from '@/lib/database'
 import type { Room } from '@/lib/types'
 
 interface RoomWithPlayerCount extends Room {
@@ -85,6 +85,9 @@ export default function JoinPage() {
 
       // Create player
       await createPlayer(selectedRoom.id, sessionId, username.trim(), false)
+
+      // Update room activity timestamp
+      await updateRoomActivity(selectedRoom.id)
 
       // Navigate to room
       router.push(`/room/${encodeURIComponent(selectedRoom.room_name)}`)

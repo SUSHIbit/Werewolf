@@ -7,7 +7,7 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { GameEnd } from '@/components/game/GameEnd'
 import { Timer } from '@/components/game/Timer'
-import { getRoomByName, getPlayersByRoom, updatePlayer, getNightAction, getVotesByDay, addGameLog } from '@/lib/database'
+import { getRoomByName, getPlayersByRoom, updatePlayer, getNightAction, getVotesByDay, addGameLog, deletePlayer, cleanupEmptyRooms, updateRoomActivity } from '@/lib/database'
 import { supabase } from '@/lib/supabase'
 import { checkTownsmenWin, checkWerewolvesWin, resolveNightActions, resolveVotes } from '@/lib/gameLogic'
 import type { Room, Player, PlayerRole } from '@/lib/types'
@@ -115,12 +115,11 @@ export default function ModeratorPage() {
 
   async function handleKickPlayer(playerId: string) {
     try {
-      const { error } = await supabase
-        .from('players')
-        .delete()
-        .eq('id', playerId)
+      await deletePlayer(playerId)
 
-      if (error) throw error
+      // Check if room is now empty and cleanup if needed
+      await cleanupEmptyRooms()
+
       loadPlayers()
     } catch (err) {
       console.error('Error kicking player:', err)
@@ -189,6 +188,7 @@ export default function ModeratorPage() {
         .eq('id', room.id)
 
       await addGameLog(room.id, 1, 'night', 'Game started', {})
+      await updateRoomActivity(room.id)
     } catch (err) {
       console.error('Error starting game:', err)
       setError('Failed to start game')
@@ -328,6 +328,31 @@ export default function ModeratorPage() {
     } catch (err) {
       console.error('Error resetting game:', err)
       setError('Failed to reset game')
+    }
+  }
+
+  async function handleDeleteRoom() {
+    if (!room || !confirm('Are you sure you want to delete this room? All players will be kicked.')) return
+
+    try {
+      const sessionId = sessionStorage.getItem('session_id')
+      const response = await fetch('/api/room/delete', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ roomName: room.room_name, sessionId })
+      })
+
+      if (!response.ok) {
+        const data = await response.json()
+        setError(data.error || 'Failed to delete room')
+        return
+      }
+
+      // Redirect to home
+      router.push('/')
+    } catch (err) {
+      console.error('Error deleting room:', err)
+      setError('Failed to delete room')
     }
   }
 
@@ -612,6 +637,25 @@ export default function ModeratorPage() {
               <p className="mt-1 text-xs">
                 Total players: {players.length} | Special roles: {werewolfCount + doctorCount + detectiveCount}
               </p>
+            </div>
+          </CardContent>
+        </Card>
+
+        {/* Delete Room Section */}
+        <Card className="border-destructive">
+          <CardContent className="pt-6">
+            <div className="text-center space-y-2">
+              <p className="text-sm text-muted-foreground">
+                Delete this room and kick all players
+              </p>
+              <Button
+                onClick={handleDeleteRoom}
+                variant="destructive"
+                size="lg"
+                className="w-full max-w-md"
+              >
+                Delete Room
+              </Button>
             </div>
           </CardContent>
         </Card>
