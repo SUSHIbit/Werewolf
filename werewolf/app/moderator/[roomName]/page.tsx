@@ -74,7 +74,7 @@ export default function ModeratorPage() {
         table: 'night_actions',
         filter: `room_id=eq.${room.id}`
       }, async (payload) => {
-        const action = payload.new
+        const action = payload.new as any
         if (action && action.day_number === room.current_day) {
           setNightActionData(action)
         }
