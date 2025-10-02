@@ -29,6 +29,8 @@ export default function ModeratorPage() {
   const [firstNightKill, setFirstNightKill] = useState(true)
   const [nightTimer, setNightTimer] = useState(30)
   const [dayTimer, setDayTimer] = useState(180)
+  const [nightActionData, setNightActionData] = useState<any>(null)
+  const [votesData, setVotesData] = useState<any[]>([])
 
   useEffect(() => {
     loadRoom()
@@ -63,11 +65,44 @@ export default function ModeratorPage() {
       })
       .subscribe()
 
+    // Subscribe to night actions changes
+    const nightActionsChannel = supabase
+      .channel(`moderator-night-actions:${room.id}`)
+      .on('postgres_changes', {
+        event: '*',
+        schema: 'public',
+        table: 'night_actions',
+        filter: `room_id=eq.${room.id}`
+      }, async (payload) => {
+        const action = payload.new
+        if (action && action.day_number === room.current_day) {
+          setNightActionData(action)
+        }
+      })
+      .subscribe()
+
+    // Subscribe to votes changes
+    const votesChannel = supabase
+      .channel(`moderator-votes:${room.id}`)
+      .on('postgres_changes', {
+        event: '*',
+        schema: 'public',
+        table: 'votes',
+        filter: `room_id=eq.${room.id}`
+      }, async () => {
+        loadVotes()
+      })
+      .subscribe()
+
     loadPlayers()
+    loadNightActions()
+    loadVotes()
 
     return () => {
       supabase.removeChannel(roomChannel)
       supabase.removeChannel(playersChannel)
+      supabase.removeChannel(nightActionsChannel)
+      supabase.removeChannel(votesChannel)
     }
   }, [room])
 
@@ -110,6 +145,26 @@ export default function ModeratorPage() {
       setPlayers(playersData.filter(p => !p.is_moderator))
     } catch (err) {
       console.error('Error loading players:', err)
+    }
+  }
+
+  async function loadNightActions() {
+    if (!room) return
+    try {
+      const action = await getNightAction(room.id, room.current_day)
+      setNightActionData(action)
+    } catch (err) {
+      console.error('Error loading night actions:', err)
+    }
+  }
+
+  async function loadVotes() {
+    if (!room) return
+    try {
+      const votes = await getVotesByDay(room.id, room.current_day)
+      setVotesData(votes)
+    } catch (err) {
+      console.error('Error loading votes:', err)
     }
   }
 
@@ -412,6 +467,7 @@ export default function ModeratorPage() {
           </div>
 
           <Timer
+            key={`${room.status}-${room.current_day}`}
             duration={room.status === 'night' ? room.settings.night_timer : room.settings.day_timer}
           />
 
@@ -459,6 +515,68 @@ export default function ModeratorPage() {
               </CardContent>
             </Card>
           </div>
+
+          {/* Night Actions Monitor */}
+          {room.status === 'night' && (
+            <Card>
+              <CardHeader>
+                <CardTitle>Night Actions (Live)</CardTitle>
+              </CardHeader>
+              <CardContent>
+                <div className="space-y-3">
+                  <div className="p-3 rounded bg-secondary">
+                    <p className="font-medium mb-1">Werewolves</p>
+                    <p className="text-sm">
+                      {nightActionData?.werewolf_targets?.length > 0
+                        ? `Targeting: ${nightActionData.werewolf_targets.map((id: string) => players.find(p => p.id === id)?.username).join(', ')}`
+                        : 'No target selected yet'}
+                    </p>
+                  </div>
+                  <div className="p-3 rounded bg-secondary">
+                    <p className="font-medium mb-1">Doctor</p>
+                    <p className="text-sm">
+                      {nightActionData?.doctor_target
+                        ? `Saving: ${players.find(p => p.id === nightActionData.doctor_target)?.username}`
+                        : 'No target selected yet'}
+                    </p>
+                  </div>
+                  <div className="p-3 rounded bg-secondary">
+                    <p className="font-medium mb-1">Detective</p>
+                    <p className="text-sm">
+                      {nightActionData?.detective_target
+                        ? `Investigating: ${players.find(p => p.id === nightActionData.detective_target)?.username} (Result: ${nightActionData.detective_result})`
+                        : 'No target selected yet'}
+                    </p>
+                  </div>
+                </div>
+              </CardContent>
+            </Card>
+          )}
+
+          {/* Vote Monitor */}
+          {room.status === 'day' && (
+            <Card>
+              <CardHeader>
+                <CardTitle>Votes (Live) - {votesData.length}/{alivePlayers.length} submitted</CardTitle>
+              </CardHeader>
+              <CardContent>
+                <div className="space-y-2">
+                  {alivePlayers.map(p => {
+                    const vote = votesData.find(v => v.voter_id === p.id)
+                    const targetPlayer = vote?.target_id ? players.find(pl => pl.id === vote.target_id) : null
+                    return (
+                      <div key={p.id} className="p-3 rounded bg-secondary flex justify-between">
+                        <p className="font-medium">{p.username}</p>
+                        <p className="text-sm text-muted-foreground">
+                          {vote ? (targetPlayer ? `Voted: ${targetPlayer.username}` : 'Voted: Skip') : 'Not voted'}
+                        </p>
+                      </div>
+                    )
+                  })}
+                </div>
+              </CardContent>
+            </Card>
+          )}
 
           {/* Phase Control */}
           <Card>

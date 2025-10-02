@@ -3,7 +3,9 @@
 import { useState, useEffect } from 'react'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
-import type { Player, Room } from '@/lib/types'
+import { supabase } from '@/lib/supabase'
+import { getNightAction } from '@/lib/database'
+import type { Player, Room, NightAction } from '@/lib/types'
 
 interface NightPhaseProps {
   room: Room
@@ -16,12 +18,64 @@ interface NightPhaseProps {
 export function NightPhase({ room, player, players, onSubmitAction, actionSubmitted }: NightPhaseProps) {
   const [selectedTarget, setSelectedTarget] = useState<string | null>(null)
   const [detectiveResult, setDetectiveResult] = useState<string | null>(null)
+  const [nightAction, setNightAction] = useState<NightAction | null>(null)
 
   const isFirstNight = room.current_day === 1
   const firstNightKillDisabled = !room.settings.first_night_kill_enabled
 
   const alivePlayers = players.filter(p => p.is_alive && !p.is_moderator && p.id !== player.id)
   const werewolves = players.filter(p => p.role === 'werewolf' && p.is_alive)
+
+  // Subscribe to night actions for real-time updates
+  useEffect(() => {
+    if (!room) return
+
+    // Load initial night action
+    loadNightAction()
+
+    // Subscribe to night actions changes
+    const channel = supabase
+      .channel(`night-actions:${room.id}:${room.current_day}`)
+      .on('postgres_changes', {
+        event: '*',
+        schema: 'public',
+        table: 'night_actions',
+        filter: `room_id=eq.${room.id}`
+      }, (payload) => {
+        const newAction = payload.new as NightAction
+        if (newAction.day_number === room.current_day) {
+          setNightAction(newAction)
+
+          // Update detective result if available
+          if (player.role === 'detective' && newAction.detective_result && newAction.detective_target) {
+            const targetPlayer = players.find(p => p.id === newAction.detective_target)
+            setDetectiveResult(`${targetPlayer?.username} is a ${newAction.detective_result}`)
+          }
+        }
+      })
+      .subscribe()
+
+    return () => {
+      supabase.removeChannel(channel)
+    }
+  }, [room.id, room.current_day, player.role])
+
+  async function loadNightAction() {
+    try {
+      const action = await getNightAction(room.id, room.current_day)
+      if (action) {
+        setNightAction(action)
+
+        // Load detective result if available
+        if (player.role === 'detective' && action.detective_result && action.detective_target) {
+          const targetPlayer = players.find(p => p.id === action.detective_target)
+          setDetectiveResult(`${targetPlayer?.username} is a ${action.detective_result}`)
+        }
+      }
+    } catch (err) {
+      console.error('Error loading night action:', err)
+    }
+  }
 
   // Werewolf view
   if (player.role === 'werewolf') {

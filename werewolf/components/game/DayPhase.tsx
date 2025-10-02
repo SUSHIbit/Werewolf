@@ -1,9 +1,11 @@
 'use client'
 
-import { useState } from 'react'
+import { useState, useEffect } from 'react'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
-import type { Player, Room } from '@/lib/types'
+import { supabase } from '@/lib/supabase'
+import { getVotesByDay } from '@/lib/database'
+import type { Player, Room, Vote } from '@/lib/types'
 
 interface DayPhaseProps {
   room: Room
@@ -16,8 +18,52 @@ interface DayPhaseProps {
 
 export function DayPhase({ room, player, players, deathMessage, onSubmitVote, hasVoted }: DayPhaseProps) {
   const [selectedTarget, setSelectedTarget] = useState<string | null>(null)
+  const [votes, setVotes] = useState<Vote[]>([])
+  const [voteCount, setVoteCount] = useState<Record<string, number>>({})
 
   const alivePlayers = players.filter(p => p.is_alive && !p.is_moderator)
+
+  // Subscribe to votes for real-time updates
+  useEffect(() => {
+    if (!room) return
+
+    // Load initial votes
+    loadVotes()
+
+    // Subscribe to votes changes
+    const channel = supabase
+      .channel(`votes:${room.id}:${room.current_day}`)
+      .on('postgres_changes', {
+        event: '*',
+        schema: 'public',
+        table: 'votes',
+        filter: `room_id=eq.${room.id}`
+      }, () => {
+        loadVotes()
+      })
+      .subscribe()
+
+    return () => {
+      supabase.removeChannel(channel)
+    }
+  }, [room.id, room.current_day])
+
+  async function loadVotes() {
+    try {
+      const votesData = await getVotesByDay(room.id, room.current_day)
+      setVotes(votesData)
+
+      // Calculate vote counts
+      const counts: Record<string, number> = {}
+      votesData.forEach(vote => {
+        const targetId = vote.target_id || 'skip'
+        counts[targetId] = (counts[targetId] || 0) + 1
+      })
+      setVoteCount(counts)
+    } catch (err) {
+      console.error('Error loading votes:', err)
+    }
+  }
 
   return (
     <div className="space-y-6">
@@ -103,21 +149,34 @@ export function DayPhase({ room, player, players, deathMessage, onSubmitVote, ha
         </Card>
       )}
 
-      {/* Alive players list */}
+      {/* Alive players list with vote status */}
       <Card>
         <CardHeader>
-          <CardTitle>Alive Players ({alivePlayers.length})</CardTitle>
+          <CardTitle>Alive Players ({alivePlayers.length}) - Votes Submitted: {votes.length}/{alivePlayers.length}</CardTitle>
         </CardHeader>
         <CardContent>
           <div className="grid grid-cols-2 gap-2">
-            {alivePlayers.map(p => (
-              <div
-                key={p.id}
-                className="p-2 rounded bg-secondary text-center"
-              >
-                {p.username} {p.id === player.id && '(You)'}
-              </div>
-            ))}
+            {alivePlayers.map(p => {
+              const hasVotedPlayer = votes.some(v => v.voter_id === p.id)
+              const votesForPlayer = voteCount[p.id] || 0
+              return (
+                <div
+                  key={p.id}
+                  className="p-2 rounded bg-secondary text-center"
+                >
+                  <p className="font-medium">
+                    {p.username} {p.id === player.id && '(You)'}
+                  </p>
+                  <p className="text-xs text-muted-foreground">
+                    {hasVotedPlayer ? '✅ Voted' : '⏳ Waiting'}
+                    {votesForPlayer > 0 && ` • ${votesForPlayer} vote${votesForPlayer > 1 ? 's' : ''}`}
+                  </p>
+                </div>
+              )
+            })}
+          </div>
+          <div className="mt-4 text-center text-sm text-muted-foreground">
+            <p>Skip votes: {voteCount['skip'] || 0}</p>
           </div>
         </CardContent>
       </Card>

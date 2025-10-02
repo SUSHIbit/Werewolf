@@ -279,7 +279,7 @@ export default function RoomPage() {
             <p className="text-muted-foreground">Night {room.current_day}</p>
           </div>
 
-          <Timer duration={room.settings.night_timer} />
+          <Timer key={`night-${room.current_day}`} duration={room.settings.night_timer} />
 
           <NightPhase
             room={room}
@@ -303,7 +303,7 @@ export default function RoomPage() {
             <p className="text-muted-foreground">Day {room.current_day}</p>
           </div>
 
-          <Timer duration={room.settings.day_timer} />
+          <Timer key={`day-${room.current_day}`} duration={room.settings.day_timer} />
 
           <DayPhase
             room={room}
