@@ -76,12 +76,9 @@ export default function JoinPage() {
     setError('')
 
     try {
-      // Generate or get session ID
-      let sessionId = sessionStorage.getItem('session_id')
-      if (!sessionId) {
-        sessionId = crypto.randomUUID()
-        sessionStorage.setItem('session_id', sessionId)
-      }
+      // Generate a new session ID for each room join
+      const sessionId = crypto.randomUUID()
+      sessionStorage.setItem('session_id', sessionId)
 
       // Create player
       await createPlayer(selectedRoom.id, sessionId, username.trim(), false)
@@ -93,11 +90,7 @@ export default function JoinPage() {
       router.push(`/room/${encodeURIComponent(selectedRoom.room_name)}`)
     } catch (err: any) {
       console.error('Error joining room:', err)
-      if (err.message?.includes('duplicate')) {
-        setError('You are already in this room')
-      } else {
-        setError('Failed to join room. Please try again.')
-      }
+      setError('Failed to join room. Please try again.')
       setJoining(false)
     }
   }
